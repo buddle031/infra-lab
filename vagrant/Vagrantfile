@@ -1,0 +1,50 @@
+# frozen_string_literal: true
+
+box_file = "Rocky-9-Vagrant-Vbox-9.9-20261112.0.x86_64.vagrant.virtualbox.box"
+# The Windows/Hyper-V pilot hit an RCU stall on the second CPU of the 2 GiB guests.
+machines = {
+  "web" => { address: "192.168.77.11", ssh_port: 22711, cpus: 1, memory: 2048 },
+  "db" => { address: "192.168.77.12", ssh_port: 22712, cpus: 1, memory: 2048 },
+  "mgmt" => { address: "192.168.77.13", ssh_port: 22713, cpus: 2, memory: 3072 }
+}
+
+Vagrant.require_version ">= 2.4.9"
+
+Vagrant.configure("2") do |config|
+  config.vm.box = "infra-lab-rocky-9.9-20261112"
+  config.vm.box_url = "https://dl.rockylinux.org/pub/rocky/9.9/images/x86_64/#{box_file}"
+  config.vm.box_download_checksum_type = "sha256"
+  config.vm.box_download_checksum = "5d8d892e7469d6f7bd5acea5071de5e5b88a829a1436f0e4b39ac86d055e69d5"
+  config.vm.box_check_update = false
+  config.vm.synced_folder ".", "/vagrant", disabled: true
+  config.vm.boot_timeout = 600
+  config.vm.graceful_halt_timeout = 180
+
+  machines.each do |role, settings|
+    config.vm.define role do |machine|
+      machine.vm.hostname = "lab-#{role}.lab.test"
+      machine.vm.network "forwarded_port", guest: 22, host: settings.fetch(:ssh_port),
+        host_ip: "127.0.0.1", id: "ssh", auto_correct: false
+
+      # Attach the NIC here. The guest network profile belongs to the configuration layer.
+      machine.vm.network "private_network", ip: settings.fetch(:address),
+        auto_config: false, virtualbox__intnet: "infra-lab-auto"
+
+      machine.vm.provider "virtualbox" do |provider|
+        provider.name = "auto-lab-#{role}"
+        provider.cpus = settings.fetch(:cpus)
+        provider.memory = settings.fetch(:memory)
+        provider.gui = false
+        # The upstream Box has I/O APIC off, which leaves the guest with one CPU.
+        # Its legacy settings also disable paravirtualized clocks.
+        provider.customize ["modifyvm", :id, "--ioapic", "on", "--paravirt-provider", "kvm"]
+      end
+
+      if role == "db"
+        # Keep the Box boot disk as supplied. These two VDIs are blank RAID members.
+        machine.vm.disk :disk, name: "auto-lab-db-raid-a", size: "8GB"
+        machine.vm.disk :disk, name: "auto-lab-db-raid-b", size: "8GB"
+      end
+    end
+  end
+end

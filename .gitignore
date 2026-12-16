@@ -63,6 +63,7 @@ vault-password*
 !*.example.tfvars.json
 
 # VM 이미지, 설치 응답, 스냅샷 및 메모리 덤프
+.vagrant/
 VirtualBox VMs/
 Snapshots/
 *.vdi
