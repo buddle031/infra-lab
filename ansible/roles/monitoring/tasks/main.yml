@@ -1,0 +1,100 @@
+---
+- name: Install Prometheus and promtool
+  ansible.builtin.include_role:
+    name: release_binary
+  vars:
+    release_project: prometheus
+    release_version: '3.17.0'
+    release_checksum: '9a73a05033c76ccec9dba2285eabdd897d347186908fa79417356f915fdb9427'
+    release_binaries: [prometheus, promtool]
+
+- name: Create the unprivileged Prometheus account
+  ansible.builtin.user:
+    name: prometheus
+    shell: /sbin/nologin
+    system: true
+    create_home: false
+
+- name: Ensure local Prometheus directories exist
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  loop:
+    - /etc/prometheus
+    - /usr/local/libexec
+
+- name: Install alert rules before validating the scrape configuration
+  ansible.builtin.copy:
+    src: lab-alerts.yml
+    dest: /etc/prometheus/lab-alerts.yml
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/local/bin/promtool check rules %s
+  notify: Restart lab Prometheus
+
+- name: Install the validated Prometheus scrape configuration
+  ansible.builtin.copy:
+    src: prometheus.yml
+    dest: /etc/prometheus/prometheus.yml
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/local/bin/promtool check config %s
+  notify: Restart lab Prometheus
+
+- name: Install the Prometheus unit
+  ansible.builtin.copy:
+    src: infra-lab-prometheus.service
+    dest: /etc/systemd/system/infra-lab-prometheus.service
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab Prometheus
+
+- name: Refresh Prometheus after a binary change
+  ansible.builtin.debug:
+    msg: Prometheus release binaries installed
+  changed_when: release_installed.changed
+  notify: Restart lab Prometheus
+
+- name: Install the HTTP probe program
+  ansible.builtin.copy:
+    src: infra-lab-http-probe
+    dest: /usr/local/libexec/infra-lab-http-probe
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install HTTP probe systemd units
+  ansible.builtin.copy:
+    src: "infra-lab-http-probe.{{ item }}"
+    dest: "/etc/systemd/system/infra-lab-http-probe.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop: [service, timer]
+  register: lab_probe_units
+
+- name: Enable the HTTP probe timer
+  ansible.builtin.systemd_service:
+    name: infra-lab-http-probe.timer
+    daemon_reload: "{{ lab_probe_units.changed }}"
+    state: "{{ 'restarted' if lab_probe_units.changed else 'started' }}"
+    enabled: true
+
+- name: Configure Grafana and its dashboards
+  ansible.builtin.import_tasks: grafana.yml
+
+- name: Apply monitoring configuration before checking the services
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable Grafana and Prometheus at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop: [infra-lab-prometheus, grafana-server]

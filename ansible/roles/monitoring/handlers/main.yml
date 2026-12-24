@@ -1,0 +1,11 @@
+---
+- name: Restart lab Prometheus
+  ansible.builtin.systemd_service:
+    name: infra-lab-prometheus
+    daemon_reload: true
+    state: restarted
+
+- name: Restart lab Grafana
+  ansible.builtin.systemd_service:
+    name: grafana-server
+    state: restarted

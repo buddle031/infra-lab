@@ -9,6 +9,8 @@ fi
 
 id=${1:-baseline-20261216}
 [[ $id =~ ^[a-z0-9-]{1,40}$ ]]
+hold_seconds=${2:-0}
+[[ $hold_seconds =~ ^([0-9]|[1-8][0-9]|90)$ ]]
 proxy_root=http://192.168.77.11/
 proxy="${proxy_root}lab/probe.jsp?id=$id"
 direct="http://127.0.0.1:8080/lab/probe.jsp?id=$id"
@@ -63,6 +65,7 @@ tail -n "+$((log_lines + 1))" /var/log/nginx/error.log |
     grep -F '127.0.0.1:8080' |
     grep -oF '111: Connection refused'
 
+sleep "$hold_seconds"
 systemctl start tomcat
 for attempt in {1..15}; do
     if body=$(curl -fsS --noproxy '*' --max-time 3 "$proxy" 2>/dev/null) &&

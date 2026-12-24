@@ -1,0 +1,17 @@
+[Unit]
+Description=Infra Lab Prometheus
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=prometheus
+ExecStart=/usr/local/bin/prometheus --config.file=/etc/prometheus/prometheus.yml --storage.tsdb.path=/var/lib/infra-lab-prometheus --storage.tsdb.retention.time=7d --storage.tsdb.retention.size=512MB --web.listen-address=127.0.0.1:9090
+ExecReload=/bin/kill -HUP $MAINPID
+StateDirectory=infra-lab-prometheus
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

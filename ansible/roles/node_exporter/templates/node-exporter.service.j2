@@ -1,0 +1,16 @@
+[Unit]
+Description=Infra Lab Node Exporter
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+User=node_exporter
+ExecStart=/usr/local/bin/node_exporter --web.listen-address={{ '127.0.0.1' if inventory_hostname in groups['controller'] else lab_address }}:9100{% if inventory_hostname in groups['controller'] %} --collector.textfile.directory=/var/lib/node_exporter/textfile{% endif %}
+
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target

@@ -3,13 +3,14 @@
   ansible.builtin.command:
     argv: "{{ ['firewall-cmd', '--zone=public'] + item.scope + [item.query] }}"
   loop:
-    - { scope: [], query: "--query-service={{ lab_service_name }}" }
+    - { scope: [], query: "--query-service={{ lab_service_name | default('') }}" }
     - { scope: [], query: "--query-port={{ lab_service_port }}/tcp" }
-    - { scope: [--permanent], query: "--query-service={{ lab_service_name }}" }
+    - { scope: [--permanent], query: "--query-service={{ lab_service_name | default('') }}" }
     - { scope: [--permanent], query: "--query-port={{ lab_service_port }}/tcp" }
   register: service_wide_access
   changed_when: false
   failed_when: service_wide_access.rc != 1
+  when: item.query != '--query-service='
 
 - name: Check both firewall scopes for the exact peer rule
   ansible.builtin.command:

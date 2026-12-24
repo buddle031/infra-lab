@@ -1,0 +1,22 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+directory=/var/lib/node_exporter/textfile
+work=$(mktemp -d "$directory/.http-probe.XXXXXX")
+trap 'rm -f -- "$work/body" "$work/headers" "$work/result"; rmdir -- "$work"' EXIT
+status=$(curl --noproxy '*' --interface 192.168.77.13 --max-time 6 -sS \
+    -D "$work/headers" -o "$work/body" -w '%{http_code}' \
+    'http://192.168.77.11/lab/probe.jsp?id=monitor-health' || true)
+[[ $status =~ ^[0-9]{3}$ ]] || status=000
+up=0
+if [[ $status == 404 ]] && grep -qi '^X-Lab-Backend: tomcat' "$work/headers" &&
+   grep -Fxq 'missing monitor-health' "$work/body"; then
+    up=1
+fi
+
+{
+    printf '# TYPE infra_lab_http_probe_up gauge\ninfra_lab_http_probe_up %d\n' "$up"
+    printf '# TYPE infra_lab_http_probe_status gauge\ninfra_lab_http_probe_status %d\n' "$((10#$status))"
+} > "$work/result"
+chmod 0644 "$work/result"
+mv -Tf -- "$work/result" "$directory/infra-lab-http.prom"

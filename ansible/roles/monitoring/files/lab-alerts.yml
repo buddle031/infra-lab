@@ -1,0 +1,9 @@
+groups:
+  - name: infra-lab
+    rules:
+      - alert: LabNodeExporterDown
+        expr: up{job="node"} == 0
+        for: 10s
+      - alert: LabHttpProbeFailed
+        expr: infra_lab_http_probe_up == 0
+        for: 10s

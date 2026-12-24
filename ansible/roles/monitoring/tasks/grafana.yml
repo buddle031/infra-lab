@@ -1,0 +1,58 @@
+---
+- name: Install the Rocky AppStream Grafana package
+  ansible.builtin.dnf:
+    name: grafana
+    state: present
+
+- name: Inspect Grafana's SELinux permission for the Prometheus port
+  ansible.builtin.command: getsebool grafana_can_tcp_connect_prometheus_port
+  register: lab_grafana_network_policy
+  changed_when: false
+
+- name: Permit Grafana to query the loopback Prometheus service
+  ansible.builtin.command: setsebool -P grafana_can_tcp_connect_prometheus_port on
+  when: lab_grafana_network_policy.stdout != 'grafana_can_tcp_connect_prometheus_port --> on'
+
+- name: Initialize Grafana with a private local administrator credential
+  ansible.builtin.copy:
+    content: >-
+      {{ lookup('ansible.builtin.password', '/home/vagrant/.local/share/infra-lab/grafana-admin.secret',
+                length=32, chars=['ascii_letters', 'digits']) }}
+    dest: /etc/grafana/infra-lab-admin.secret
+    owner: root
+    group: grafana
+    mode: "0640"
+  no_log: true
+  diff: false
+  notify: Restart lab Grafana
+
+- name: Install the loopback configuration and provisioning sources
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "{{ item.dest }}"
+    owner: root
+    group: grafana
+    mode: "0640"
+  loop:
+    - { src: grafana.ini, dest: /etc/grafana/grafana.ini }
+    - { src: grafana-prometheus.yml, dest: /etc/grafana/provisioning/datasources/infra-lab.yml }
+    - { src: grafana-dashboards.yml, dest: /etc/grafana/provisioning/dashboards/infra-lab.yml }
+  notify: Restart lab Grafana
+
+- name: Create the version-controlled dashboard directory
+  ansible.builtin.file:
+    path: /var/lib/grafana/infra-lab-dashboards
+    state: directory
+    owner: root
+    group: grafana
+    mode: "0750"
+
+- name: Install the server and HTTP metrics dashboard
+  ansible.builtin.template:
+    src: grafana-nodes.json.j2
+    dest: /var/lib/grafana/infra-lab-dashboards/nodes.json
+    owner: root
+    group: grafana
+    mode: "0640"
+    validate: /usr/bin/python3 -m json.tool %s
+  notify: Restart lab Grafana

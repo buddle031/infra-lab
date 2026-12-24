@@ -1,0 +1,49 @@
+---
+- name: Install Node Exporter
+  ansible.builtin.include_role:
+    name: release_binary
+  vars:
+    release_project: node_exporter
+    release_version: '1.13.1'
+    release_checksum: '5c00c5234f1ee45900b25539a5a0ab82146a098c15c16a4ec3bc855b597a6477'
+    release_binaries: [node_exporter]
+
+- name: Create the unprivileged Node Exporter account
+  ansible.builtin.user:
+    name: node_exporter
+    shell: /sbin/nologin
+    system: true
+    create_home: false
+
+- name: Permit the controller to scrape each worker
+  ansible.builtin.include_role:
+    name: service_access
+  vars:
+    lab_service_port: 9100
+    lab_service_peer: "{{ hostvars['lab-mgmt'].lab_address }}"
+  when: inventory_hostname in groups['workers']
+
+- name: Create the local HTTP probe metric directory
+  ansible.builtin.file:
+    path: /var/lib/node_exporter/textfile
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: inventory_hostname in groups['controller']
+
+- name: Install the Node Exporter unit
+  ansible.builtin.template:
+    src: node-exporter.service.j2
+    dest: /etc/systemd/system/node-exporter.service
+    owner: root
+    group: root
+    mode: "0644"
+  register: lab_exporter_unit
+
+- name: Enable the Node Exporter service
+  ansible.builtin.systemd_service:
+    name: node-exporter
+    daemon_reload: "{{ lab_exporter_unit.changed }}"
+    state: "{{ 'restarted' if lab_exporter_unit.changed or release_installed.changed else 'started' }}"
+    enabled: true

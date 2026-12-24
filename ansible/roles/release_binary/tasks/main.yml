@@ -1,0 +1,37 @@
+---
+- name: Create the release cache
+  ansible.builtin.file:
+    path: /var/cache/infra-lab
+    state: directory
+    mode: "0755"
+
+- name: Download the pinned archive and verify its SHA-256
+  ansible.builtin.get_url:
+    url: "https://github.com/prometheus/{{ release_project }}/releases/download/v{{ release_version }}/{{ release_archive }}.tar.gz"
+    dest: "/var/cache/infra-lab/{{ release_archive }}.tar.gz"
+    checksum: "sha256:{{ release_checksum }}"
+    mode: "0644"
+  vars:
+    release_archive: "{{ release_project }}-{{ release_version }}.linux-amd64"
+
+- name: Extract the verified archive once
+  ansible.builtin.unarchive:
+    src: "/var/cache/infra-lab/{{ release_archive }}.tar.gz"
+    dest: /var/cache/infra-lab
+    remote_src: true
+    creates: "/var/cache/infra-lab/{{ release_archive }}/{{ release_project }}"
+  vars:
+    release_archive: "{{ release_project }}-{{ release_version }}.linux-amd64"
+
+- name: Install the verified release binaries
+  ansible.builtin.copy:
+    src: "/var/cache/infra-lab/{{ release_archive }}/{{ item }}"
+    dest: "/usr/local/bin/{{ item }}"
+    remote_src: true
+    owner: root
+    group: root
+    mode: "0755"
+  loop: "{{ release_binaries }}"
+  register: release_installed
+  vars:
+    release_archive: "{{ release_project }}-{{ release_version }}.linux-amd64"

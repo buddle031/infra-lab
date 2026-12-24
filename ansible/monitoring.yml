@@ -1,0 +1,12 @@
+---
+- name: Deploy system metrics exporters
+  hosts: all
+  become: true
+  roles:
+    - node_exporter
+
+- name: Deploy the local monitoring stack
+  hosts: lab-mgmt
+  become: true
+  roles:
+    - monitoring

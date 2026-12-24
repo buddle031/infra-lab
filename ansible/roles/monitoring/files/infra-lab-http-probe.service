@@ -1,0 +1,11 @@
+[Unit]
+Description=Check the lab HTTP, Tomcat and database route
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/infra-lab-http-probe
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/var/lib/node_exporter/textfile

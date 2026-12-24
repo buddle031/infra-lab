@@ -1,0 +1,27 @@
+{% set graphs = [
+  ('CPU usage', 'percent', '100 * (1 - avg by (lab_node) (rate(node_cpu_seconds_total{mode="idle",job="node"}[2m])))', '{{lab_node}}'),
+  ('Memory usage', 'percent', '100 * (1 - node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"})', '{{lab_node}}'),
+  ('Filesystem usage', 'percent', '100 * (1 - node_filesystem_avail_bytes{mountpoint=~"/|/srv/infra-lab",job="node"} / node_filesystem_size_bytes{mountpoint=~"/|/srv/infra-lab",job="node"})', '{{lab_node}} {{mountpoint}}'),
+  ('Internal receive rate', 'Bps', 'rate(node_network_receive_bytes_total{device="eth1",job="node"}[2m])', '{{lab_node}}'),
+  ('HTTP probe status', 'none', 'infra_lab_http_probe_status', 'HTTP status')
+] %}
+{
+  "title": "Infra Lab Servers",
+  "uid": "infra-lab-nodes",
+  "schemaVersion": 38,
+  "refresh": "10s",
+  "time": {"from": "now-30m", "to": "now"},
+  "panels": [
+{% for title, unit, expression, legend in graphs %}
+    {
+      "id": {{ loop.index }},
+      "type": "timeseries",
+      "title": {{ title | to_json }},
+      "datasource": {"type": "prometheus", "uid": "infra-lab-prometheus"},
+      "fieldConfig": {"defaults": {"unit": {{ unit | to_json }}}},
+      "gridPos": {"x": {{ (loop.index0 % 2) * 12 }}, "y": {{ (loop.index0 // 2) * 8 }}, "w": 12, "h": 8},
+      "targets": [{"refId": "A", "expr": {{ expression | to_json }}, "legendFormat": {{ legend | to_json }}}]
+    }{{ ',' if not loop.last else '' }}
+{% endfor %}
+  ]
+}
