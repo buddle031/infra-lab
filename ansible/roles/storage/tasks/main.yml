@@ -1,0 +1,90 @@
+---
+- name: Require the two approved VirtualBox data disk identifiers
+  ansible.builtin.assert:
+    that:
+      - lab_raid_members is defined
+      - lab_raid_members | length == 2
+      - lab_raid_members | unique | length == 2
+      - "lab_raid_members | select('match', '^/dev/disk/by-id/ata-VBOX_HARDDISK_VB[0-9A-Fa-f]{8}-[0-9A-Fa-f]{8}$') | list | length == 2"
+
+- name: Install RAID, LVM and XFS management tools
+  ansible.builtin.dnf:
+    name:
+      - mdadm
+      - lvm2
+      - xfsprogs
+      - rsync
+    state: present
+
+- name: Apply the verified RAID1, LVM and XFS layout
+  ansible.builtin.script: "raid-layout.sh {{ lab_raid_members[0] | quote }} {{ lab_raid_members[1] | quote }}"
+  register: lab_layout
+  changed_when: "'storage_changed=1' in lab_layout.stdout"
+
+- name: Read the generated storage identifiers
+  ansible.builtin.set_fact:
+    lab_md_uuid: "{{ lab_layout.stdout_lines | select('match', '^md_uuid=') | first | regex_replace('^md_uuid=', '') }}"
+    lab_fs_uuid: "{{ lab_layout.stdout_lines | select('match', '^fs_uuid=') | first | regex_replace('^fs_uuid=', '') }}"
+
+- name: Verify the storage identifiers before writing configuration
+  ansible.builtin.assert:
+    that:
+      - lab_md_uuid is match('^([0-9a-f]{8}:){3}[0-9a-f]{8}$')
+      - lab_fs_uuid is match('^[0-9a-f-]{36}$')
+
+- name: Record the named RAID array for boot-time assembly
+  ansible.builtin.lineinfile:
+    path: /etc/mdadm.conf
+    regexp: '^ARRAY\s+/dev/md/infra-lab\s'
+    line: "ARRAY /dev/md/infra-lab metadata=1.2 UUID={{ lab_md_uuid }}"
+    owner: root
+    group: root
+    mode: "0644"
+    create: true
+
+- name: Create the XFS mount point
+  ansible.builtin.file:
+    path: /srv/infra-lab
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Persist the XFS mount by filesystem UUID
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^\S+\s+/srv/infra-lab\s'
+    line: "UUID={{ lab_fs_uuid }} /srv/infra-lab xfs defaults 0 0"
+    validate: /usr/bin/findmnt --verify --tab-file %s
+  register: lab_storage_fstab
+
+- name: Refresh systemd mount units when fstab changes
+  ansible.builtin.systemd_service:
+    daemon_reload: true
+  when: lab_storage_fstab.changed
+
+- name: Check the active mount
+  ansible.builtin.command: findmnt -n -o UUID --mountpoint /srv/infra-lab
+  register: lab_storage_mount
+  changed_when: false
+  failed_when: >-
+    lab_storage_mount.rc not in [0, 1] or
+    (lab_storage_mount.rc == 0 and lab_storage_mount.stdout != lab_fs_uuid)
+
+- name: Mount the new XFS volume
+  ansible.builtin.command: mount /srv/infra-lab
+  when: lab_storage_mount.rc == 1
+
+- name: Read the mounted filesystem UUID and type
+  ansible.builtin.command: findmnt -n -o UUID,FSTYPE --mountpoint /srv/infra-lab
+  register: lab_mounted_fs
+  changed_when: false
+
+- name: Verify that the correct XFS volume is mounted
+  ansible.builtin.assert:
+    that: lab_mounted_fs.stdout.split() == [lab_fs_uuid, 'xfs']
+
+- name: Move the lab database to XFS while preserving the original datadir
+  ansible.builtin.script: migrate-mariadb.sh
+  register: lab_mariadb_storage
+  changed_when: "'mariadb_storage_changed=1' in lab_mariadb_storage.stdout"

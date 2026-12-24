@@ -43,7 +43,8 @@ try {
 
     $archive = Join-Path $state 'ansible-bootstrap.tgz'
     $payload = @(& git -C $project -c core.quotePath=false ls-files --cached --others --exclude-standard -- `
-        ansible configs/web-was-db scripts/verify-web-was-db.sh scripts/reproduce-tomcat-502.sh)
+        ansible configs/web-was-db scripts/verify-web-was-db.sh scripts/reproduce-tomcat-502.sh `
+        scripts/reproduce-raid-member-failure.sh)
     if ($LASTEXITCODE -ne 0 -or $payload.Count -eq 0) { throw 'Could not enumerate the lab configuration files' }
     & tar -czf $archive -C $project @payload
     if ($LASTEXITCODE -ne 0) { throw 'Ansible archive creation failed' }

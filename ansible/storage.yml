@@ -1,0 +1,6 @@
+---
+- name: Configure the approved DB data disks
+  hosts: lab-db
+  become: true
+  roles:
+    - storage
