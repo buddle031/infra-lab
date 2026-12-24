@@ -1,0 +1,18 @@
+---
+- name: Install rsync on the management VM
+  ansible.builtin.dnf:
+    name: rsync
+    state: present
+
+- name: Create the private management backup directory
+  ansible.builtin.file:
+    path: /home/vagrant/infra-lab-backups
+    state: directory
+    owner: vagrant
+    group: vagrant
+    mode: "0700"
+
+- name: Deploy the management backup receiver
+  ansible.builtin.include_tasks: install-timer.yml
+  vars:
+    lab_backup_unit: infra-lab-db-pull

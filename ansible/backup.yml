@@ -1,0 +1,18 @@
+---
+- name: Schedule MariaDB backups on the DB data volume
+  hosts: lab-db
+  become: true
+  tasks:
+    - name: Configure the database backup producer
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: database
+
+- name: Schedule verified backup copies on the management VM
+  hosts: lab-mgmt
+  become: true
+  tasks:
+    - name: Configure the management backup receiver
+      ansible.builtin.import_role:
+        name: backup
+        tasks_from: controller

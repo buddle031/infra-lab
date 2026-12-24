@@ -1,0 +1,15 @@
+[Unit]
+Description=Capture a logical backup of the lab database
+RequiresMountsFor=/srv/infra-lab
+Requisite=mariadb.service
+After=mariadb.service
+ConditionPathIsMountPoint=/srv/infra-lab
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/infra-lab-db-backup
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/srv/infra-lab/backups

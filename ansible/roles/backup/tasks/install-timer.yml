@@ -1,0 +1,35 @@
+---
+- name: Ensure the local service script directory exists
+  ansible.builtin.file:
+    path: /usr/local/libexec
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the backup script
+  ansible.builtin.copy:
+    src: "{{ lab_backup_unit }}"
+    dest: "/usr/local/libexec/{{ lab_backup_unit }}"
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the backup service and timer
+  ansible.builtin.copy:
+    src: "{{ lab_backup_unit }}.{{ item }}"
+    dest: "/etc/systemd/system/{{ lab_backup_unit }}.{{ item }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - service
+    - timer
+  register: lab_backup_units
+
+- name: Enable and start the backup timer
+  ansible.builtin.systemd_service:
+    name: "{{ lab_backup_unit }}.timer"
+    daemon_reload: "{{ lab_backup_units.changed }}"
+    enabled: true
+    state: "{{ 'restarted' if lab_backup_units.changed else 'started' }}"

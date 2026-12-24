@@ -1,0 +1,42 @@
+---
+- name: Restore the management copy into a separate lab database
+  hosts: lab-db
+  become: true
+  vars:
+    lab_restore_source: /home/vagrant/infra-lab-backups/latest
+  tasks:
+    - name: Require a stored synthetic probe identifier
+      ansible.builtin.assert:
+        that: lab_probe_id is defined and lab_probe_id is match('^[a-z0-9-]{1,40}$')
+
+    - name: Allocate a private restore workspace
+      ansible.builtin.tempfile:
+        state: directory
+        suffix: .infra-lab-restore
+      register: lab_restore_workspace
+
+    - name: Restore and compare the database
+      block:
+        - name: Deliver the checksum and archive from the management copy
+          ansible.builtin.copy:
+            src: "{{ lab_restore_source }}/{{ item }}"
+            dest: "{{ lab_restore_workspace.path }}/{{ item }}"
+            mode: "0600"
+          loop:
+            - SHA256SUMS
+            - infra_lab.sql.gz
+          no_log: true
+          diff: false
+
+        - name: Verify the checksum and restore into an empty schema
+          ansible.builtin.script: "roles/backup/files/verify-db-restore.sh {{ lab_restore_workspace.path | quote }} {{ lab_probe_id | quote }}"
+          register: lab_restore_check
+
+        - name: Record the backup and restore comparison
+          ansible.builtin.debug:
+            var: lab_restore_check.stdout_lines
+      always:
+        - name: Remove the temporary transfer workspace
+          ansible.builtin.file:
+            path: "{{ lab_restore_workspace.path }}"
+            state: absent

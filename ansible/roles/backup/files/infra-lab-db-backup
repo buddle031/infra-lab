@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 027
+
+base=/srv/infra-lab/backups
+mountpoint -q /srv/infra-lab
+exec 9>"$base/.lock"
+flock -x 9
+stamp=$(date -u +%Y%m%dT%H%M%SZ)
+staging=$(mktemp -d "$base/.staging.XXXXXX")
+link="$base/.latest-$stamp"
+cleanup() {
+    if [[ -d $staging ]]; then
+        rm -f -- "$staging/infra_lab.sql.gz" "$staging/SHA256SUMS"
+        rmdir -- "$staging"
+    fi
+    if [[ -L $link ]]; then rm -- "$link"; fi
+}
+trap cleanup EXIT
+
+[[ ! -e $base/$stamp ]]
+mariadb-dump --single-transaction --quick --skip-lock-tables --skip-add-drop-table infra_lab |
+    gzip -c > "$staging/infra_lab.sql.gz"
+gzip -t "$staging/infra_lab.sql.gz"
+(cd "$staging"; sha256sum infra_lab.sql.gz > SHA256SUMS)
+chgrp labadmin "$staging" "$staging/infra_lab.sql.gz" "$staging/SHA256SUMS"
+chmod 0750 "$staging"
+mv -T -- "$staging" "$base/$stamp"
+ln -s -- "$stamp" "$link"
+mv -Tf -- "$link" "$base/latest"
+printf 'backup_completed=%s\n' "$stamp"

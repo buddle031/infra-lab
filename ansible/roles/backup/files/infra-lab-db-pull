@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+set -euo pipefail
+umask 077
+
+base=/home/vagrant/infra-lab-backups
+remote=labadmin@192.168.77.12
+options=(
+    -i /home/vagrant/.ssh/infra-lab-ed25519
+    -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o ConnectTimeout=10
+    -o UserKnownHostsFile=/home/vagrant/.local/share/infra-lab/known_hosts
+)
+exec 9>"$base/.lock"
+flock -x 9
+stamp=$(ssh "${options[@]}" "$remote" 'readlink /srv/infra-lab/backups/latest')
+[[ $stamp =~ ^[0-9]{8}T[0-9]{6}Z$ ]]
+archive=$base/$stamp
+staging=$(mktemp -d "$base/.staging.XXXXXX")
+link="$base/.latest-$stamp"
+cleanup() {
+    if [[ -d $staging ]]; then
+        rm -f -- "$staging/infra_lab.sql.gz" "$staging/SHA256SUMS"
+        rmdir -- "$staging"
+    fi
+    if [[ -L $link ]]; then rm -- "$link"; fi
+}
+trap cleanup EXIT
+
+verify_copy() (
+    cd "$1"
+    [[ $(wc -l < SHA256SUMS) == 1 ]]
+    grep -qxE '[0-9a-f]{64}  infra_lab[.]sql[.]gz' SHA256SUMS
+    sha256sum -c --strict SHA256SUMS
+)
+
+if [[ ! -d $archive ]]; then
+    printf -v transport 'ssh %s' "${options[*]}"
+    rsync -t --timeout=60 --chmod=F600 -e "$transport" \
+        "$remote:/srv/infra-lab/backups/$stamp/infra_lab.sql.gz" \
+        "$remote:/srv/infra-lab/backups/$stamp/SHA256SUMS" "$staging/"
+    verify_copy "$staging"
+    mv -T -- "$staging" "$archive"
+else
+    verify_copy "$archive"
+fi
+ln -s -- "$stamp" "$link"
+mv -Tf -- "$link" "$base/latest"
+printf 'verified_management_copy=%s\n' "$stamp"

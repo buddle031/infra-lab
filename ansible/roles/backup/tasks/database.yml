@@ -1,0 +1,17 @@
+---
+- name: Verify the backup volume is mounted
+  ansible.builtin.command: mountpoint -q /srv/infra-lab
+  changed_when: false
+
+- name: Create the DB backup directory with management read access
+  ansible.builtin.file:
+    path: /srv/infra-lab/backups
+    state: directory
+    owner: root
+    group: labadmin
+    mode: "0750"
+
+- name: Deploy the DB backup producer
+  ansible.builtin.include_tasks: install-timer.yml
+  vars:
+    lab_backup_unit: infra-lab-db-backup
