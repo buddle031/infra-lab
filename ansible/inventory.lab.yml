@@ -1,0 +1,25 @@
+all:
+  vars:
+    ansible_python_interpreter: /usr/bin/python3
+  children:
+    controller:
+      hosts:
+        lab-mgmt:
+          ansible_connection: local
+          lab_address: 192.168.77.13
+    workers:
+      vars:
+        ansible_user: labadmin
+        ansible_ssh_private_key_file: /home/vagrant/.ssh/infra-lab-ed25519
+        ansible_ssh_common_args: >-
+          -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes
+          -o UserKnownHostsFile=/home/vagrant/.local/share/infra-lab/known_hosts
+      hosts:
+        lab-web:
+          ansible_host: 192.168.77.11
+          lab_address: 192.168.77.11
+          ansible_become_password: "{{ lookup('ansible.builtin.file', '/home/vagrant/.local/share/infra-lab/web-sudo.secret') }}"
+        lab-db:
+          ansible_host: 192.168.77.12
+          lab_address: 192.168.77.12
+          ansible_become_password: "{{ lookup('ansible.builtin.file', '/home/vagrant/.local/share/infra-lab/db-sudo.secret') }}"

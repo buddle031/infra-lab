@@ -1,0 +1,73 @@
+---
+- name: Ensure management packages are installed
+  ansible.builtin.dnf:
+    name:
+      - firewalld
+      - openssh-server
+    state: present
+
+- name: Configure the persistent internal NetworkManager profile
+  ansible.builtin.script: internal-network.sh {{ lab_address }}
+  register: lab_network
+  changed_when: "'network_changed=1' in lab_network.stdout"
+
+- name: Ensure the lab management account exists
+  ansible.builtin.user:
+    name: labadmin
+    shell: /bin/bash
+    create_home: true
+
+- name: Configure sudo for the lab management account
+  ansible.builtin.copy:
+    content: "labadmin ALL=(root) PASSWD: ALL\n"
+    dest: /etc/sudoers.d/90-infra-lab
+    owner: root
+    group: root
+    mode: "0440"
+    validate: /usr/sbin/visudo -cf %s
+  when: inventory_hostname in groups['workers']
+
+- name: Install the management VM public key on workers
+  when: inventory_hostname in groups['workers']
+  block:
+    - name: Ensure the SSH directory has safe permissions
+      ansible.builtin.file:
+        path: /home/labadmin/.ssh
+        state: directory
+        owner: labadmin
+        group: labadmin
+        mode: "0700"
+
+    - name: Authorize the current key from the management address
+      ansible.builtin.lineinfile:
+        path: /home/labadmin/.ssh/authorized_keys
+        regexp: ' infra-lab-ansible$'
+        line: >-
+          from="192.168.77.13",restrict
+          {{ lookup('ansible.builtin.file', '/home/vagrant/.ssh/infra-lab-ed25519.pub') }}
+        create: true
+        owner: labadmin
+        group: labadmin
+        mode: "0600"
+
+- name: Enable SSH and the firewall
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - sshd
+    - firewalld
+
+- name: Require public-key authentication for lab SSH sessions
+  ansible.builtin.copy:
+    content: |
+      AuthenticationMethods publickey
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+    dest: /etc/ssh/sshd_config.d/00-infra-lab-key-only.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/sshd -t -f %s
+  notify: Reload lab SSH

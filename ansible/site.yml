@@ -1,0 +1,45 @@
+---
+- name: Configure lab management access and networking
+  hosts: all
+  become: true
+  roles:
+    - common
+  post_tasks:
+    - name: Apply common role handlers before verification
+      ansible.builtin.meta: flush_handlers
+
+    - name: Read the assigned internal IPv4 addresses
+      ansible.builtin.command: ip -j -4 address show dev eth1
+      register: internal_address
+      changed_when: false
+
+    - name: Read the IPv4 default route
+      ansible.builtin.command: ip -j -4 route show default
+      register: default_route
+      changed_when: false
+
+    - name: Read the effective SSH authentication settings
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: ssh_authentication
+      changed_when: false
+
+    - name: Check SELinux enforcement
+      ansible.builtin.command: getenforce
+      register: selinux_state
+      changed_when: false
+
+    - name: Verify the management and NAT paths
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.user_uid == 0
+          - selinux_state.stdout == 'Enforcing'
+          - "'authenticationmethods publickey' in ssh_authentication.stdout_lines"
+          - "'passwordauthentication no' in ssh_authentication.stdout_lines"
+          - "'kbdinteractiveauthentication no' in ssh_authentication.stdout_lines"
+          - >-
+            lab_address in ((internal_address.stdout | from_json)[0].addr_info |
+            selectattr('prefixlen', 'equalto', 24) | map(attribute='local') | list)
+          - >-
+            'eth0' in (default_route.stdout | from_json |
+            selectattr('gateway', 'equalto', '10.0.2.2') | map(attribute='dev') | list)
+          - "'eth1' not in (default_route.stdout | from_json | map(attribute='dev') | list)"
