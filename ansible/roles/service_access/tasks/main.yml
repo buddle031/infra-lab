@@ -1,0 +1,30 @@
+---
+- name: Check for service-wide or port-wide firewall access
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd', '--zone=public'] + item.scope + [item.query] }}"
+  loop:
+    - { scope: [], query: "--query-service={{ lab_service_name }}" }
+    - { scope: [], query: "--query-port={{ lab_service_port }}/tcp" }
+    - { scope: [--permanent], query: "--query-service={{ lab_service_name }}" }
+    - { scope: [--permanent], query: "--query-port={{ lab_service_port }}/tcp" }
+  register: service_wide_access
+  changed_when: false
+  failed_when: service_wide_access.rc != 1
+
+- name: Check both firewall scopes for the exact peer rule
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd', '--zone=public'] + item + ['--query-rich-rule=' + lab_service_rule] }}"
+  loop:
+    - []
+    - [--permanent]
+  register: service_peer_rules
+  changed_when: false
+  failed_when: service_peer_rules.rc not in [0, 1]
+
+- name: Allow the service only from its intended peer
+  ansible.builtin.command:
+    argv: "{{ ['firewall-cmd', '--zone=public'] + item.item + ['--add-rich-rule=' + lab_service_rule] }}"
+  loop: "{{ service_peer_rules.results }}"
+  loop_control:
+    label: "{{ item.item | default([]) }}"
+  when: item.rc == 1

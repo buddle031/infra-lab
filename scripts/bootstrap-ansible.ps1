@@ -42,7 +42,10 @@ try {
     if ($LASTEXITCODE -ne 0) { throw 'Internal network provisioning failed' }
 
     $archive = Join-Path $state 'ansible-bootstrap.tgz'
-    & tar -czf $archive -C $project ansible
+    $payload = @(& git -C $project -c core.quotePath=false ls-files --cached --others --exclude-standard -- `
+        ansible configs/web-was-db scripts/verify-web-was-db.sh scripts/reproduce-tomcat-502.sh)
+    if ($LASTEXITCODE -ne 0 -or $payload.Count -eq 0) { throw 'Could not enumerate the lab configuration files' }
+    & tar -czf $archive -C $project @payload
     if ($LASTEXITCODE -ne 0) { throw 'Ansible archive creation failed' }
     Send-GuestFile $archive mgmt 'infra-lab-ansible.tgz'
     Invoke-Guest mgmt 'install -d -m 0700 ~/infra-lab && tar -xzf ~/infra-lab-ansible.tgz -C ~/infra-lab && bash ~/infra-lab/ansible/bootstrap/controller.sh ~/infra-lab/ansible/bootstrap/requirements.txt'

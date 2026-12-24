@@ -1,0 +1,55 @@
+---
+- name: Install MariaDB from Rocky repositories
+  ansible.builtin.dnf:
+    name: mariadb-server
+    state: present
+
+- name: Bind MariaDB to the internal address
+  ansible.builtin.copy:
+    src: "{{ lab_service_configs }}/mariadb.cnf"
+    dest: /etc/my.cnf.d/90-infra-lab.cnf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab MariaDB
+
+- name: Create the MariaDB unit override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/mariadb.service.d
+    state: directory
+    mode: "0755"
+
+- name: Wait for the internal address at MariaDB startup
+  ansible.builtin.copy:
+    src: "{{ lab_service_configs }}/network-online.conf"
+    dest: /etc/systemd/system/mariadb.service.d/infra-lab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab MariaDB
+
+- name: Permit MariaDB connections from WEB
+  ansible.builtin.include_role:
+    name: service_access
+  vars:
+    lab_service_name: mysql
+    lab_service_port: 3306
+    lab_service_peer: "{{ hostvars['lab-web'].lab_address }}"
+
+- name: Apply MariaDB configuration handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable and start MariaDB
+  ansible.builtin.systemd_service:
+    name: mariadb
+    enabled: true
+    state: started
+
+- name: Apply the probe schema and the table-level application grant
+  ansible.builtin.shell:
+    cmd: "{{ lookup('ansible.builtin.file', lab_service_configs + '/provision-probe-db.sh') }}"
+    executable: /usr/bin/bash
+    stdin: "{{ lab_probe_password }}"
+  register: lab_db_provision
+  changed_when: "'probe_db_changed=1' in lab_db_provision.stdout"
+  no_log: true

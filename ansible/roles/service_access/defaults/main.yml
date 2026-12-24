@@ -1,0 +1,4 @@
+---
+lab_service_rule: >-
+  rule family="ipv4" source address="{{ lab_service_peer }}/32"
+  destination address="{{ lab_address }}/32" port port="{{ lab_service_port }}" protocol="tcp" accept

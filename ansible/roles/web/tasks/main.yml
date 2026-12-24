@@ -1,0 +1,117 @@
+---
+- name: Install the proxy, application server and JDBC driver
+  ansible.builtin.dnf:
+    name:
+      - nginx
+      - tomcat
+      - java-17-openjdk-headless
+      - mariadb-java-client
+    state: present
+
+- name: Install the validated Nginx reverse proxy configuration
+  ansible.builtin.copy:
+    src: "{{ lab_service_configs }}/nginx.conf"
+    dest: /etc/nginx/nginx.conf
+    owner: root
+    group: root
+    mode: "0644"
+    validate: /usr/sbin/nginx -t -c %s
+  notify: Restart lab Nginx
+
+- name: Bind Tomcat HTTP to the loopback interface
+  ansible.builtin.copy:
+    src: "{{ lab_service_configs }}/server.xml"
+    dest: /etc/tomcat/server.xml
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab Tomcat
+
+- name: Create the application library directory
+  ansible.builtin.file:
+    path: /var/lib/tomcat/webapps/lab/WEB-INF/lib
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Locate the JDBC JAR from its installed RPM
+  ansible.builtin.command: rpm -ql mariadb-java-client
+  register: lab_jdbc_files
+  changed_when: false
+
+- name: Verify that the JDBC package ships a driver JAR
+  ansible.builtin.assert:
+    that: lab_jdbc_files.stdout_lines | select('search', '/mariadb-java-client[^/]*[.]jar$') | list | length > 0
+
+- name: Deploy the JSP and packaged JDBC JAR
+  ansible.builtin.copy:
+    src: "{{ item.src }}"
+    dest: "/var/lib/tomcat/webapps/lab/{{ item.dest }}"
+    remote_src: "{{ item.remote }}"
+    owner: root
+    group: root
+    mode: "0644"
+  loop:
+    - src: "{{ lab_service_configs }}/probe.jsp"
+      dest: probe.jsp
+      remote: false
+    - src: "{{ lab_jdbc_files.stdout_lines | select('search', '/mariadb-java-client[^/]*[.]jar$') | first }}"
+      dest: WEB-INF/lib/mariadb-java-client.jar
+      remote: true
+  notify: Restart lab Tomcat
+
+- name: Set the private Tomcat database credential
+  ansible.builtin.copy:
+    content: "password={{ lab_probe_password }}\n"
+    dest: /etc/tomcat/infra-lab.properties
+    owner: root
+    group: tomcat
+    mode: "0640"
+  no_log: true
+  diff: false
+  notify: Restart lab Tomcat
+
+- name: Create the Nginx unit override directory
+  ansible.builtin.file:
+    path: /etc/systemd/system/nginx.service.d
+    state: directory
+    mode: "0755"
+
+- name: Wait for the internal address at Nginx startup
+  ansible.builtin.copy:
+    src: "{{ lab_service_configs }}/network-online.conf"
+    dest: /etc/systemd/system/nginx.service.d/infra-lab.conf
+    owner: root
+    group: root
+    mode: "0644"
+  notify: Restart lab Nginx
+
+- name: Read the persistent SELinux relay permission
+  ansible.builtin.command: getsebool httpd_can_network_relay
+  register: lab_httpd_relay
+  changed_when: false
+
+- name: Permit the Nginx relay under SELinux
+  ansible.builtin.command: setsebool -P httpd_can_network_relay on
+  when: lab_httpd_relay.stdout != 'httpd_can_network_relay --> on'
+
+- name: Permit Nginx connections from the controller
+  ansible.builtin.include_role:
+    name: service_access
+  vars:
+    lab_service_name: http
+    lab_service_port: 80
+    lab_service_peer: "{{ hostvars['lab-mgmt'].lab_address }}"
+
+- name: Apply WEB configuration handlers
+  ansible.builtin.meta: flush_handlers
+
+- name: Enable Nginx and Tomcat at boot
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    state: started
+    enabled: true
+  loop:
+    - tomcat
+    - nginx

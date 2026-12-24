@@ -52,37 +52,8 @@ if [[ $role == lab-db ]]; then
     allow_service 192.168.77.11 192.168.77.12 3306 mysql
     systemctl enable --now mariadb
 
-    # The MariaDB native password verifier lets provisioning send SQL without plaintext.
-    if [[ $(mariadb --batch --skip-column-names -e 'SELECT @@GLOBAL.general_log') != 0 ]]; then
-        echo 'MariaDB general logging is enabled. Review before provisioning.' >&2
-        exit 1
-    fi
-    verifier=$(printf '%s' "$db_pass" | openssl dgst -sha1 -binary |
-        openssl dgst -sha1 -r | awk '{print "*" toupper($1)}')
+    bash "$src/provision-probe-db.sh" <<< "$db_pass"
     unset db_pass
-
-    # Skip the authentication clause in any SQL error output.
-    if ! mariadb --batch >/dev/null 2>&1 <<SQL
-CREATE DATABASE IF NOT EXISTS infra_lab;
-CREATE TABLE IF NOT EXISTS infra_lab.probes (
-    id VARCHAR(40) CHARACTER SET ascii NOT NULL PRIMARY KEY
-) ENGINE=InnoDB;
-CREATE USER IF NOT EXISTS 'infra_probe'@'192.168.77.11' IDENTIFIED BY PASSWORD '$verifier';
-ALTER USER 'infra_probe'@'192.168.77.11' IDENTIFIED BY PASSWORD '$verifier';
-GRANT SELECT, INSERT ON infra_lab.probes TO 'infra_probe'@'192.168.77.11';
-SQL
-    then
-        echo 'Schema or account provisioning failed.' >&2
-        exit 1
-    fi
-    unset verifier
-    mariadb --batch --skip-column-names <<'SQL'
-SELECT User, Host FROM mysql.user WHERE User = 'infra_probe';
-SELECT PRIVILEGE_TYPE, TABLE_SCHEMA, TABLE_NAME, IS_GRANTABLE
-  FROM information_schema.TABLE_PRIVILEGES
- WHERE GRANTEE = CONCAT(QUOTE('infra_probe'), '@', QUOTE('192.168.77.11'))
- ORDER BY PRIVILEGE_TYPE;
-SQL
 else
     ip -o -4 addr show dev enp0s8 | grep -Fq '192.168.77.11/24'
     driver=$(rpm -ql mariadb-java-client | awk '/\/mariadb-java-client[^/]*\.jar$/ { print; exit }')

@@ -1,0 +1,16 @@
+---
+- name: Configure the lab database
+  hosts: lab-db
+  become: true
+  vars_files:
+    - service-vars.yml
+  roles:
+    - mariadb
+
+- name: Configure the lab reverse proxy and application server
+  hosts: lab-web
+  become: true
+  vars_files:
+    - service-vars.yml
+  roles:
+    - web
