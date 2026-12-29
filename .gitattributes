@@ -1,1 +1,6 @@
 *.sh text eol=lf
+
+# Linux entry points without a .sh extension
+/ansible/roles/backup/files/infra-lab-db-backup text eol=lf
+/ansible/roles/backup/files/infra-lab-db-pull text eol=lf
+/ansible/roles/monitoring/files/infra-lab-http-probe text eol=lf
