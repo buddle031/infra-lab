@@ -1,0 +1,6 @@
+---
+- import_playbook: site.yml
+- import_playbook: services.yml
+- import_playbook: storage.yml
+- import_playbook: backup.yml
+- import_playbook: monitoring.yml

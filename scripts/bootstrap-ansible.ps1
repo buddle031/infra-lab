@@ -1,15 +1,28 @@
 param(
-    [string]$Vagrant = 'vagrant'
+    [string]$Vagrant = 'vagrant',
+    [ValidateSet('primary', 'rebuild')]
+    [string]$Profile = 'primary',
+    [switch]$Start
 )
 
 $ErrorActionPreference = 'Stop'
 $project = Split-Path -Parent $PSScriptRoot
 $ansible = Join-Path $project 'ansible'
-$ports = [ordered]@{ mgmt = 22713; web = 22711; db = 22712 }
+$offset = if ($Profile -eq 'rebuild') { 100 } else { 0 }
+$stateDirectory = if ($Profile -eq 'rebuild') { '.vagrant/rebuild' } else { '.vagrant' }
+$ports = [ordered]@{ mgmt = (22713 + $offset); web = (22711 + $offset); db = (22712 + $offset) }
 $addresses = @{ web = '192.168.77.11'; db = '192.168.77.12' }
+$originalProfile = $env:INFRA_LAB_PROFILE
+$originalState = $env:VAGRANT_DOTFILE_PATH
 Push-Location (Join-Path $project 'vagrant')
 try {
-    $state = (Resolve-Path -LiteralPath '.vagrant').Path
+    $env:INFRA_LAB_PROFILE = $Profile
+    $env:VAGRANT_DOTFILE_PATH = $stateDirectory
+    if ($Start) {
+        & $Vagrant up --provider virtualbox --no-provision
+        if ($LASTEXITCODE -ne 0) { throw "Vagrant boot failed for the $Profile environment" }
+    }
+    $state = (Resolve-Path -LiteralPath $stateDirectory).Path
     $sshConfig = Join-Path $state 'infra-lab-ssh.conf'
     $sshLines = foreach ($role in $ports.Keys) {
         $lines = @(& $Vagrant ssh-config $role)
@@ -23,7 +36,7 @@ try {
     [IO.File]::WriteAllLines($sshConfig, [string[]]$sshLines, [Text.UTF8Encoding]::new($false))
 
     function Invoke-Guest([string]$Role, [string]$Command) {
-        & ssh -F $sshConfig -o BatchMode=yes -o LogLevel=ERROR $Role $Command
+        & ssh -F $sshConfig -o BatchMode=yes -o LogLevel=ERROR -o ConnectTimeout=10 $Role $Command
         if ($LASTEXITCODE -ne 0) { throw "SSH command failed on $Role ($LASTEXITCODE)" }
     }
 
@@ -38,13 +51,20 @@ try {
         }
     }
 
+    foreach ($role in $ports.Keys) {
+        $hostname = @(Invoke-Guest $role 'hostname -f')
+        if ($hostname.Count -ne 1 -or $hostname[0] -ne "lab-$role.lab.test") {
+            throw "Unexpected guest hostname for $role"
+        }
+    }
+
     & $Vagrant provision --provision-with internal-network
     if ($LASTEXITCODE -ne 0) { throw 'Internal network provisioning failed' }
 
     $archive = Join-Path $state 'ansible-bootstrap.tgz'
     $payload = @(& git -C $project -c core.quotePath=false ls-files --cached --others --exclude-standard -- `
         ansible configs/web-was-db scripts/verify-web-was-db.sh scripts/reproduce-tomcat-502.sh `
-        scripts/reproduce-raid-member-failure.sh)
+        scripts/reproduce-raid-member-failure.sh scripts/verify-monitoring.py)
     if ($LASTEXITCODE -ne 0 -or $payload.Count -eq 0) { throw 'Could not enumerate the lab configuration files' }
     & tar -czf $archive -C $project @payload
     if ($LASTEXITCODE -ne 0) { throw 'Ansible archive creation failed' }
@@ -82,5 +102,7 @@ try {
     Send-GuestFile $knownFile mgmt '.local/share/infra-lab/known_hosts'
     Invoke-Guest mgmt 'chmod 0600 ~/.local/share/infra-lab/known_hosts'
 } finally {
+    $env:INFRA_LAB_PROFILE = $originalProfile
+    $env:VAGRANT_DOTFILE_PATH = $originalState
     Pop-Location
 }

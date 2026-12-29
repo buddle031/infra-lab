@@ -1,6 +1,16 @@
 # frozen_string_literal: true
 
 box_file = "Rocky-9-Vagrant-Vbox-9.9-20261112.0.x86_64.vagrant.virtualbox.box"
+profile = ENV.fetch("INFRA_LAB_PROFILE", "primary")
+profiles = {
+  "primary" => { prefix: "auto-lab", network: "infra-lab-auto", state: ".vagrant", ssh_offset: 0 },
+  "rebuild" => { prefix: "rebuild-lab", network: "infra-lab-rebuild", state: ".vagrant/rebuild", ssh_offset: 100 }
+}
+settings_for_profile = profiles.fetch(profile) { abort "Unknown Infra Lab profile: #{profile}" }
+actual_state = File.expand_path(ENV.fetch("VAGRANT_DOTFILE_PATH", ".vagrant"), __dir__)
+expected_state = File.expand_path(settings_for_profile.fetch(:state), __dir__)
+abort "VAGRANT_DOTFILE_PATH does not match the #{profile} profile" unless actual_state.casecmp?(expected_state)
+
 # The Windows/Hyper-V pilot hit an RCU stall on the second CPU of the 2 GiB guests.
 machines = {
   "web" => { address: "192.168.77.11", ssh_port: 22711, cpus: 1, memory: 2048 },
@@ -23,18 +33,19 @@ Vagrant.configure("2") do |config|
   machines.each do |role, settings|
     config.vm.define role do |machine|
       machine.vm.hostname = "lab-#{role}.lab.test"
-      machine.vm.network "forwarded_port", guest: 22, host: settings.fetch(:ssh_port),
+      ssh_port = settings.fetch(:ssh_port) + settings_for_profile.fetch(:ssh_offset)
+      machine.vm.network "forwarded_port", guest: 22, host: ssh_port,
         host_ip: "127.0.0.1", id: "ssh", auto_correct: false
 
       # Attach the NIC here. The guest network profile belongs to the configuration layer.
       machine.vm.network "private_network", ip: settings.fetch(:address),
-        auto_config: false, virtualbox__intnet: "infra-lab-auto"
+        auto_config: false, virtualbox__intnet: settings_for_profile.fetch(:network)
 
       machine.vm.provision "internal-network", type: "shell",
         path: "../ansible/roles/common/files/internal-network.sh", args: [settings.fetch(:address)]
 
       machine.vm.provider "virtualbox" do |provider|
-        provider.name = "auto-lab-#{role}"
+        provider.name = "#{settings_for_profile.fetch(:prefix)}-#{role}"
         provider.cpus = settings.fetch(:cpus)
         provider.memory = settings.fetch(:memory)
         provider.gui = false
@@ -45,8 +56,9 @@ Vagrant.configure("2") do |config|
 
       if role == "db"
         # Keep the Box boot disk as supplied. These two VDIs are blank RAID members.
-        machine.vm.disk :disk, name: "auto-lab-db-raid-a", size: "8GB"
-        machine.vm.disk :disk, name: "auto-lab-db-raid-b", size: "8GB"
+        prefix = settings_for_profile.fetch(:prefix)
+        machine.vm.disk :disk, name: "#{prefix}-db-raid-a", size: "8GB"
+        machine.vm.disk :disk, name: "#{prefix}-db-raid-b", size: "8GB"
       end
     end
   end
